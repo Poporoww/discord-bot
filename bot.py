@@ -1,6 +1,7 @@
 import os
 import discord
 import db
+import embeds
 
 from discord import app_commands
 from dotenv import load_dotenv
@@ -10,6 +11,7 @@ from dateutil.relativedelta import relativedelta
 
 # read .env
 load_dotenv()
+
 TOKEN = os.getenv("DISCORD_TOKEN")
 TH_timezone = timezone(timedelta(hours=7))
 
@@ -102,14 +104,12 @@ async def remind(
         return
 
     unit = repeat.value if repeat else None
-
     ts = int(when.timestamp())
-
     rid = db.add_reminder(interaction.user.id, interaction.channel_id, topic, description, ts, unit, every if unit else None,)
 
-    await interaction.response.send_message(
-        f"`#{rid}` **{topic}** is set at {date} {time},\n you can check it on `/list`"
-    )
+    embed = embeds._add_reminder(rid, topic, description, ts, unit, every)
+
+    await interaction.response.send_message(embed=embed)
 
 @bot.tree.command(name="list", description="Show my all memos")
 async def list_command(interaction: discord.Interaction):
@@ -119,16 +119,9 @@ async def list_command(interaction: discord.Interaction):
         await interaction.response.send_message("No memos yet", ephemeral=True)
         return
 
-    lines = []
-    for rid, topic, description, remind_at, repeat, every in rows:
-        text = f"`#{rid}` **{topic}** - <t:{remind_at}:f> (<t:{remind_at}:R>)"
-        if repeat:
-            text += f"\n🔁 {repeat_label(repeat, every)}"
-        if description:
-            text += f"\n{description}"
-        lines.append(text)
+    embed = embeds._list(rows)
 
-    await interaction.response.send_message("\n".join(lines), ephemeral=True)
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 @bot.tree.command(name="delete", description="Delete a memo")
 @app_commands.describe(reminder_id="Reminder id from `/list`")
@@ -145,10 +138,10 @@ async def check_reminders():
     for rid, user_id, channel_id, topic, description, remind_at, repeat, every in db.get_due_reminders(now_ts):
         try:
             channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
-            text = f"⏰ <@{user_id}> **{topic}**\n<t:{remind_at}:F>"
-            if description:
-                text += f"\n{description}"
-            await channel.send(text)
+
+            embed = embeds._alert(rid, topic, description, remind_at, repeat, every)
+
+            await channel.send(content=f"<@{user_id}>", embed=embed)
             print(f"Sent #{rid}")
         except discord.HTTPException as e:
             print(f"Could not send #{rid}: {e}")
