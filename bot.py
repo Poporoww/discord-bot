@@ -41,11 +41,14 @@ async def hello(interaction: discord.Interaction):
 
 @bot.tree.command(name="remind", description="Set reminder")
 @app_commands.describe(
-    message="What's the topic?",
+    topic="What's the topic?",
+    description="Describe a little bit",
     date="date e.g. 1/1/2026",
     time="time (24 hours) e.g. 06:00",
 )
-async def remind(interaction: discord.Interaction, message: str, date: str, time: str):
+async def remind(
+    interaction: discord.Interaction, 
+    topic: str, date: str, time: str, description: str | None = None):
     try:
         when = datetime.strptime(f"{date} {time}", "%d/%m/%Y %H:%M")
     except ValueError:
@@ -65,12 +68,12 @@ async def remind(interaction: discord.Interaction, message: str, date: str, time
         return
 
     ts = int(when.timestamp())
-    rid = db.add_reminder(interaction.user.id, interaction.channel_id, message, ts)
+    rid = db.add_reminder(interaction.user.id, interaction.channel_id, topic, description, ts)
     await interaction.response.send_message(
-        f"`#{rid}` **{message}** is set at {date} {time},\n you can check it on `/list`"
+        f"`#{rid}` **{topic}** is set at {date} {time},\n you can check it on `/list`"
     )
 
-@bot.tree.command(name="list", description="Show my memos")
+@bot.tree.command(name="list", description="Show my all memos")
 async def list_command(interaction: discord.Interaction):
     rows = db.list_reminders(interaction.user.id)
 
@@ -79,8 +82,11 @@ async def list_command(interaction: discord.Interaction):
         return
 
     lines = []
-    for rid, message, remind_at in rows:
-        lines.append(f"`#{rid}` **{message}** - <t:{remind_at}:f> (<t:{remind_at}:R>)")
+    for rid, topic, description, remind_at in rows:
+        text = f"`#{rid}` **{topic}** - <t:{remind_at}:f> (<t:{remind_at}:R>)"
+        if description:
+            text += f"\n{description}"
+        lines.append(text)
 
     await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
@@ -96,10 +102,13 @@ async def delete_command(interaction: discord.Interaction, reminder_id: int):
 async def check_reminders():
     now_ts = int(datetime.now(TH_timezone).timestamp())
 
-    for rid, user_id, channel_id, message, remind_at in db.get_due_reminders(now_ts):
+    for rid, user_id, channel_id, topic, description, remind_at in db.get_due_reminders(now_ts):
         try:
             channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
-            await channel.send(f"⏰ <@{user_id}> **{message}**\n<t:{remind_at}:F>")
+            text = f"⏰ <@{user_id}> **{topic}**\n<t:{remind_at}:F>"
+            if description:
+                text += f"\n{description}"
+            await channel.send(text)
             print(f"Sent #{rid}")
         except discord.HTTPException as e:
             print(f"Could not send #{rid}: {e}")

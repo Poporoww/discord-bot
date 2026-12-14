@@ -12,17 +12,18 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL,
                 channel_id INTEGER NOT NULL,
-                message TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                description TEXT,
                 remind_at INTEGER NOT NULL
             )
         """)
 
-def add_reminder(user_id, channel_id, message, remind_at):
+def add_reminder(user_id, channel_id, topic, description, remind_at):
     with get_conn() as conn:
         cur = conn.execute(
-            "INSERT INTO reminders (user_id, channel_id, message, remind_at) "
-            "VALUES (?, ?, ?, ?)",
-            (user_id, channel_id, message, remind_at),
+            "INSERT INTO reminders (user_id, channel_id, topic, description, remind_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (user_id, channel_id, topic, description, remind_at),
         )
         return cur.lastrowid
 
@@ -30,7 +31,7 @@ def add_reminder(user_id, channel_id, message, remind_at):
 def list_reminders(user_id):
     with get_conn() as conn:
         return conn.execute(
-            "SELECT id, message, remind_at FROM reminders "
+            "SELECT id, topic, description, remind_at FROM reminders "
             "WHERE user_id = ? ORDER BY remind_at",
             (user_id,),
         ).fetchall()
@@ -46,7 +47,7 @@ def delete_reminder(reminder_id, user_id):
 def get_due_reminders(now_ts):
     with get_conn() as conn:
         return conn.execute(
-            "SELECT id, user_id, channel_id, message, remind_at FROM reminders "
+            "SELECT id, user_id, channel_id, topic, description, remind_at FROM reminders "
             "WHERE remind_at <= ? ORDER BY remind_at",
             (now_ts,)
         ).fetchall()
