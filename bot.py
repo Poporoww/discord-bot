@@ -6,11 +6,28 @@ from discord import app_commands
 from dotenv import load_dotenv
 from datetime import datetime, timedelta, timezone
 from discord.ext import tasks
+from dateutil.relativedelta import relativedelta
 
 # read .env
 load_dotenv()
 TOKEN = os.getenv("DISCORD_TOKEN")
 TH_timezone = timezone(timedelta(hours=7))
+
+def next_time(remind_at, unit, every):
+    when = datetime.fromtimestamp(remind_at, TH_timezone)
+    now = datetime.now(TH_timezone)
+    step = relativedelta(**{unit: every})
+
+    while when <= now:
+        when += step
+
+    return int(when.timestamp())
+
+def repeat_label(unit, every):
+    if every == 1:
+        return f"every {unit[:-1]}"
+    else:
+        return f"every {every} {unit}"
 
 class MemoBot(discord.Client):
     def __init__(self):
@@ -45,10 +62,27 @@ async def hello(interaction: discord.Interaction):
     description="Describe a little bit",
     date="date e.g. 1/1/2026",
     time="time (24 hours) e.g. 06:00",
+    repeat="Repeat unit",
+    every="Repeat every how many units?"
 )
+@app_commands.choices(repeat=[
+    app_commands.Choice(name="Minutes", value="minutes"),
+    app_commands.Choice(name="Hours", value="hours"),
+    app_commands.Choice(name="Days", value="days"),
+    app_commands.Choice(name="Weeks", value="weeks"),
+    app_commands.Choice(name="Months", value="months"),
+    app_commands.Choice(name="Years", value="years"),
+])
 async def remind(
     interaction: discord.Interaction, 
-    topic: str, date: str, time: str, description: str | None = None):
+    topic: str, 
+    date: str, 
+    time: str, 
+    description: str | None = None, 
+    repeat: app_commands.Choice[str] | None = None,
+    every: app_commands.Range[int, 1, 999] = 1,
+):
+
     try:
         when = datetime.strptime(f"{date} {time}", "%d/%m/%Y %H:%M")
     except ValueError:
@@ -67,8 +101,12 @@ async def remind(
         await interaction.response.send_message("Time is pass", ephemeral=True)
         return
 
+    unit = repeat.value if repeat else None
+
     ts = int(when.timestamp())
-    rid = db.add_reminder(interaction.user.id, interaction.channel_id, topic, description, ts)
+
+    rid = db.add_reminder(interaction.user.id, interaction.channel_id, topic, description, ts, unit, every if unit else None,)
+
     await interaction.response.send_message(
         f"`#{rid}` **{topic}** is set at {date} {time},\n you can check it on `/list`"
     )
@@ -82,8 +120,10 @@ async def list_command(interaction: discord.Interaction):
         return
 
     lines = []
-    for rid, topic, description, remind_at in rows:
+    for rid, topic, description, remind_at, repeat, every in rows:
         text = f"`#{rid}` **{topic}** - <t:{remind_at}:f> (<t:{remind_at}:R>)"
+        if repeat:
+            text += f"\n🔁 {repeat_label(repeat, every)}"
         if description:
             text += f"\n{description}"
         lines.append(text)
@@ -102,7 +142,7 @@ async def delete_command(interaction: discord.Interaction, reminder_id: int):
 async def check_reminders():
     now_ts = int(datetime.now(TH_timezone).timestamp())
 
-    for rid, user_id, channel_id, topic, description, remind_at in db.get_due_reminders(now_ts):
+    for rid, user_id, channel_id, topic, description, remind_at, repeat, every in db.get_due_reminders(now_ts):
         try:
             channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
             text = f"⏰ <@{user_id}> **{topic}**\n<t:{remind_at}:F>"
@@ -113,7 +153,14 @@ async def check_reminders():
         except discord.HTTPException as e:
             print(f"Could not send #{rid}: {e}")
 
-        db.remove_reminder(rid)
+        try:
+            if repeat:
+                db.update_remind_at(rid, next_time(remind_at, repeat, every or 1))
+            else:
+                db.remove_reminder(rid)
+        except Exception as e:
+            print(f"Error Updating #{rid} : {e}")
+            db.remove_reminder(rid)
 
 @check_reminders.before_loop
 async def before_check():
