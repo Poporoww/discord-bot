@@ -2,18 +2,19 @@ import os
 import discord
 import db
 import embeds
+import views
 
 from discord import app_commands
 from dotenv import load_dotenv
 from datetime import datetime, timedelta, timezone
 from discord.ext import tasks
 from dateutil.relativedelta import relativedelta
+from config import TH_timezone
 
 # read .env
 load_dotenv()
 
 TOKEN = os.getenv("DISCORD_TOKEN")
-TH_timezone = timezone(timedelta(hours=7))
 
 def next_time(remind_at, unit, every):
     when = datetime.fromtimestamp(remind_at, TH_timezone)
@@ -130,6 +131,14 @@ async def delete_command(interaction: discord.Interaction, reminder_id: int):
         await interaction.response.send_message(f"Deleted `#{reminder_id}`", ephemeral=True)
     else:
         await interaction.response.send_message(f"`#{reminder_id}` not found", ephemeral=True)
+
+@bot.tree.command(name="calendar", description="Pick days from calendar")
+@app_commands.describe(
+    topic="What's the topic?", description="Describe a little bit",
+)
+async def calendar_command(interaction: discord.Interaction, topic:str, description: str | None = None):
+    view = views.CalendarView(interaction.user.id, topic, description)
+    await interaction.response.send_message(embed=view.summary(), view=view, ephemeral=True)
 
 @tasks.loop(seconds=30)
 async def check_reminders():
